@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Website Builder</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            sidebar: '#1e293b',
+            header: '#0f172a',
+            footer: '#1e293b',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #project-list {
+      max-height: calc(100dvh - 200px);
+      overflow-y: auto;
+    }
+    .code-view {
+      white-space: pre;
+      font-family: monospace;
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 1rem;
+      border-radius: 0.5rem;
+      overflow: auto;
+    }
+    .preview-view {
+      width: 100%;
+      height: 100%;
+      border: none;
+    }
+  </style>
+</head>
+<body class="bg-gray-100 text-gray-900">
+  <!-- Main Layout -->  <div class="flex flex-1 overflow-hidden">
+    <!-- Sidebar -->
+    <div class="w-64 bg-sidebar text-white flex flex-col">
+      <div class="p-4">
+        <button id="new-project-btn" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 px-4 rounded-md font-medium">
+          + New Project
+        </button>
+      </div>
+      <div id="project-list" class="px-4 space-y-2 flex-1"></div>
+      <div class="p-4 border-t border-gray-700">
+        <button id="settings-btn" class="text-gray-400 hover:text-white text-xl">
+          <i class="fas fa-cog"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Main Content -->
+    <div class="flex-1 flex flex-col overflow-hidden">
+      <!-- Header -->
+      <header class="bg-header text-white p-4 flex items-center justify-between">
+        <div class="flex space-x-2">
+          <span class="text-red-500">●</span>
+          <span class="text-yellow-500">●</span>
+          <span class="text-green-500">●</span>
+        </div>
+        <div class="flex space-x-2">
+          <button id="preview-btn" class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded">Preview</button>
+          <button id="code-btn" class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded">Code</button>
+          <button id="download-btn" class="bg-green-600 hover:bg-green-700 px-3 py-1 rounded">Download</button>
+        </div>
+      </header>
+
+      <!-- Content Area -->
+      <div id="content-area" class="flex-1 overflow-auto p-4 bg-white">
+        <!-- Will be replaced with preview or code -->
+        <div id="default-message" class="text-center text-gray-500 mt-10">
+          Start building your website by sending a message.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="bg-footer text-white p-4 flex-shrink-0">
+    <div class="flex">
+      <textarea id="user-input" class="flex-1 bg-gray-800 text-white p-2 rounded-l focus:outline-none" placeholder="Describe your website..."></textarea>
+      <button id="send-btn" class="bg-blue-600 hover:bg-blue-700 px-4 rounded-r">Send</button>
+    </div>
+  </footer>
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex items-center justify-center z-50">
+    <div class="bg-white p-6 rounded-lg w-96">
+      <h2 class="text-xl font-bold mb-4">Settings</h2>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700">API URL</label>
+          <input type="text" id="api-url" class="w-full p-2 border rounded" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700">API Key</label>
+          <input type="password" id="api-key" class="w-full p-2 border rounded" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700">Model ID</label>
+          <input type="text" id="model-id" class="w-full p-2 border rounded" />
+        </div>
+      </div>
+      <div class="mt-6 flex justify-end space-x-2">
+        <button id="close-settings" class="px-4 py-2 bg-gray-300 rounded">Cancel</button>
+        <button id="save-settings" class="px-4 py-2 bg-blue-600 text-white rounded">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Constants
+    const SYSTEM_PROMPT = "You are a web developer. Output ONLY raw HTML code with embedded CSS and JavaScript. Do not include markdown, explanations, or comments. Start directly with <!DOCTYPE html>";
+
+    // DOM Elements
+    const newProjectBtn = document.getElementById('new-project-btn');
+    const projectList = document.getElementById('project-list');
+    const settingsBtn = document.getElementById('settings-btn');
+    const settingsModal = document.getElementById('settings-modal');
+    const closeSettingsBtn = document.getElementById('close-settings');
+    const saveSettingsBtn = document.getElementById('save-settings');
+    const apiUrlInput = document.getElementById('api-url');
+    const apiKeyInput = document.getElementById('api-key');
+    const modelIdInput = document.getElementById('model-id');
+    const userInput = document.getElementById('user-input');
+    const sendBtn = document.getElementById('send-btn');
+    const previewBtn = document.getElementById('preview-btn');
+    const codeBtn = document.getElementById('code-btn');
+    const downloadBtn = document.getElementById('download-btn');
+    const contentArea = document.getElementById('content-area');
+    const defaultMessage = document.getElementById('default-message');
+
+    // State
+    let currentProjectId = null;
+    let projects = JSON.parse(localStorage.getItem('ai-website-builder-projects')) || {};    let currentView = 'preview'; // 'preview' or 'code'
+    let settings = JSON.parse(localStorage.getItem('ai-website-builder-settings')) || {
+      apiUrl: 'https://openrouter.ai/api/v1/chat/completions',
+      apiKey: '',
+      modelId: 'deepseek/deepseek-r1:free'
+    };
+
+    // Initialize
+    function init() {
+      loadSettings();
+      renderProjectList();
+      if (Object.keys(projects).length > 0) {
+        currentProjectId = Object.keys(projects)[0];
+        renderProject(currentProjectId);
+      }
+    }
+
+    function loadSettings() {
+      apiUrlInput.value = settings.apiUrl;
+      apiKeyInput.value = settings.apiKey;
+      modelIdInput.value = settings.modelId;
+    }
+
+    // Project Management
+    function createNewProject() {
+      const projectId = Date.now().toString();
+      projects[projectId] = {
+        title: `Project ${Object.keys(projects).length + 1}`,
+        messages: [],
+        html: ''
+      };
+      currentProjectId = projectId;
+      saveProjects();
+      renderProjectList();
+      renderProject(projectId);
+    }
+
+    function saveProjects() {
+      localStorage.setItem('ai-website-builder-projects', JSON.stringify(projects));
+    }
+
+    function renderProjectList() {
+      projectList.innerHTML = '';
+      for (const id in projects) {
+        const project = projects[id];
+        const div = document.createElement('div');
+        div.className = `p-2 rounded cursor-pointer ${currentProjectId === id ? 'bg-blue-600' : 'bg-gray-700 hover:bg-gray-600'}`;
+        div.textContent = project.title;
+        div.onclick = () => {
+          currentProjectId = id;          renderProject(id);
+        };
+        projectList.appendChild(div);
+      }
+    }
+
+    function renderProject(projectId) {
+      const project = projects[projectId];
+      if (!project) return;
+
+      if (project.html) {
+        if (currentView === 'preview') {
+          contentArea.innerHTML = `<iframe class="preview-view" srcdoc="${project.html.replace(/"/g, '"')}"></iframe>`;
+        } else {
+          contentArea.innerHTML = `<div class="code-view">${project.html}</div>`;
+        }
+        defaultMessage.classList.add('hidden');
+      } else {
+        contentArea.innerHTML = '';
+        defaultMessage.classList.remove('hidden');
+      }
+    }
+
+    // Settings Modal
+    settingsBtn.onclick = () => {
+      settingsModal.classList.remove('hidden');
+    };
+
+    closeSettingsBtn.onclick = () => {
+      settingsModal.classList.add('hidden');
+    };
+
+    saveSettingsBtn.onclick = () => {
+      settings = {
+        apiUrl: apiUrlInput.value.trim(),
+        apiKey: apiKeyInput.value.trim(),
+        modelId: modelIdInput.value.trim()
+      };
+      localStorage.setItem('ai-website-builder-settings', JSON.stringify(settings));
+      settingsModal.classList.add('hidden');
+    };
+
+    // View Toggle
+    previewBtn.onclick = () => {
+      currentView = 'preview';
+      if (currentProjectId && projects[currentProjectId].html) {
+        renderProject(currentProjectId);
+      }
+    };
+    codeBtn.onclick = () => {
+      currentView = 'code';
+      if (currentProjectId && projects[currentProjectId].html) {
+        renderProject(currentProjectId);
+      }
+    };
+
+    // Download
+    downloadBtn.onclick = () => {
+      if (!currentProjectId || !projects[currentProjectId].html) return;
+      const blob = new Blob([projects[currentProjectId].html], { type: 'text/html' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${projects[currentProjectId].title.replace(/\s+/g, '-')}.html`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    };
+
+    // Send Message
+    async function sendMessage() {
+      if (!currentProjectId || !userInput.value.trim() || !settings.apiKey) {
+        if (!settings.apiKey) alert('Please set your API key in Settings.');
+        return;
+      }
+
+      const userMessage = userInput.value.trim();
+      userInput.value = '';
+
+      const project = projects[currentProjectId];
+      project.messages.push({ role: 'user', content: userMessage });
+
+      // Show loading state
+      const projectHtmlBackup = project.html;
+      project.html = '<div class="text-center py-10">Generating...</div>';
+      renderProject(currentProjectId);
+
+      try {
+        const response = await fetch(settings.apiUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${settings.apiKey}`,
+            'HTTP-Referer': window.location.href,
+            'X-Title': 'AI Website Builder'
+          },
+          body: JSON.stringify({
+            model: settings.modelId,            messages: [
+              { role: 'system', content: SYSTEM_PROMPT },
+              ...project.messages.map(m => ({ role: m.role, content: m.content }))
+            ]
+          })
+        });
+
+        const text = await response.text();
+        if (!response.ok) {
+          throw new Error(`API Error: ${text}`);
+        }
+
+        const data = JSON.parse(text);
+        const aiResponse = data.choices[0].message.content;
+
+        project.messages.push({ role: 'assistant', content: aiResponse });
+        project.html = aiResponse;
+        saveProjects();
+        renderProject(currentProjectId);
+      } catch (error) {
+        console.error(error);
+        project.html = projectHtmlBackup || '<div class="text-red-500 p-4">Failed to generate website. Please try again.</div>';
+        renderProject(currentProjectId);
+        alert('Error: ' + error.message);
+      }
+    }
+
+    sendBtn.onclick = sendMessage;
+    userInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+
+    // Event Listeners
+    newProjectBtn.onclick = createNewProject;
+
+    // Initialize
+    init();
+  </script>
+</body>
+</html>
